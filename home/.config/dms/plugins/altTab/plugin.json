@@ -1,0 +1,9 @@
+{
+  "id": "altTab",
+  "name": "Alt+Tab Switcher",
+  "description": "macOS/Plasma-style window switcher: an icon strip in the middle of the screen, only the selected window comes forward when Alt is released. Driven by 'dms ipc call altTab next|prev'.",
+  "version": "1.0.0",
+  "author": "AtokTajuddin",
+  "type": "daemon",
+  "component": "./AltTab.qml"
+}

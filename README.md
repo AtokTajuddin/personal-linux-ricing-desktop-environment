@@ -132,7 +132,8 @@ home path into `@HOME@`. Check the result with `git diff` and commit.
 | `Super` / `Alt+Space` / `Alt+F2` | App launcher |
 | `Ctrl+Alt+T` / `Super+Enter` | Ghostty |
 | `Super+E` | File manager |
-| `Alt+Tab` / `Super+Tab` | Switch windows |
+| `Alt+Tab` / `Alt+Shift+Tab` | Switch windows, most recent first. On Wayfire an icon strip appears in the middle (DMS `altTab` plugin) and only the selected window comes forward when Alt is released; `Esc` cancels |
+| `Super+Tab` | Cycle windows directly, without the strip (Wayfire) |
 | `Super+S` / `Super+W` | Overview of all windows / of all workspaces (Wayfire) |
 | `Super+Left` / `Super+Right` | Snap to the left or right half |
 | `Super+Up` / `Super+Down` | Maximize / minimize |
@@ -165,7 +166,7 @@ The Pomodoro timer can also be driven from a terminal or your own keybinds:
 home/.config/labwc/        rc.xml, menu.xml, environment, autostart, outputs.sh
 home/.config/wayfire/      wayfire.ini (animations, keybinds), environment, autostart
 home/.config/xdg-desktop-portal/  portal backends for both sessions
-home/.config/dms/plugins/  smartBarHide, dockPinMatch (daemons), pomodoro (bar widget)
+home/.config/dms/plugins/  altTab, smartBarHide, dockPinMatch (daemons), pomodoro (bar widget)
 home/.local/bin/           labwc-session / wayfire-session (GPU-aware launcher),
                            labwc-dms-theme / wayfire-dms-theme (titlebar colors)
 dms/overrides.json         DMS settings applied on top of yours

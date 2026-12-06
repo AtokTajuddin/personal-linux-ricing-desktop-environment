@@ -51,6 +51,9 @@
     },
     "pomodoro": {
       "enabled": true
+    },
+    "altTab": {
+      "enabled": true
     }
   },
   "dockPins": [

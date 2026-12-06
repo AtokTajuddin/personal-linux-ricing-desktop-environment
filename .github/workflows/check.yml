@@ -23,7 +23,7 @@ jobs:
             home/.config/labwc/outputs.sh tests/render-mode.sh tests/wayfire-config.sh tests/display-mode.sh
           shellcheck install.sh sync.sh
       - name: Python scripts compile
-        run: python3 -m py_compile scripts/ricing-apply-dms home/.local/bin/labwc-dms-theme home/.local/bin/wayfire-dms-theme home/.local/bin/display-mode
+        run: python3 -m py_compile scripts/ricing-apply-dms home/.local/bin/labwc-dms-theme home/.local/bin/wayfire-dms-theme home/.local/bin/display-mode home/.config/dms/plugins/altTab/helper.py
       - name: XML and JSON are valid
         run: |
           xmllint --noout home/.config/labwc/*.xml
