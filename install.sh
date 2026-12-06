@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# desktop-ricing installer: labwc + DMS (Dux Modular Shell) desktop for Arch and Fedora.
+# desktop-ricing installer: labwc + DMS and Wayfire + DMS (Dux Modular Shell) desktops
+# for Arch and Fedora.
 #
 #   ./install.sh                 full install (packages, user config, session entry, DMS tweaks)
 #   ./install.sh --no-packages   only deploy configs
@@ -47,17 +48,18 @@ esac
 info "Detected ${PRETTY_NAME:-$ID} -> $DISTRO"
 
 ARCH_PKGS=(
-    labwc dux-shell quickshell matugen xorg-xwayland
+    labwc wayfire dux-shell quickshell matugen xorg-xwayland
     xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk
     wtype wlr-randr swayidle wl-clipboard cliphist inotify-tools libinput-tools
-    grim slurp ghostty fish python libxml2 gnome-keyring polkit
+    grim slurp ghostty fish python libxml2 gnome-keyring polkit meson gcc pkgconf
     inter-font breeze-cursors mesa libnotify sound-theme-freedesktop
 )
 FEDORA_PKGS=(
-    labwc dms quickshell matugen xorg-x11-server-Xwayland
+    labwc wayfire dms quickshell matugen xorg-x11-server-Xwayland
     xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk
     wtype wlr-randr swayidle wl-clipboard cliphist inotify-tools libinput-utils
     grim slurp ghostty fish python3 libxml2 gnome-keyring polkit git make
+    meson gcc-c++ pkgconf wayfire-devel
     rsms-inter-fonts breeze-cursor-theme mesa-dri-drivers mesa-libEGL mesa-libGL
     libnotify sound-theme-freedesktop
 )
@@ -76,6 +78,24 @@ install_arch() {
             install_gestures_from_source
         fi
     fi
+    # Bibata cursor: CachyOS/Chaotic-AUR repos or the AUR (falls back to breeze_cursors)
+    if ! cursor_theme_installed Bibata-Modern-Classic; then
+        if pacman -Si bibata-cursor-theme >/dev/null 2>&1; then
+            run sudo pacman -S --needed --noconfirm bibata-cursor-theme || true
+        elif command -v paru >/dev/null; then
+            run paru -S --needed --noconfirm bibata-cursor-theme-bin || true
+        elif command -v yay >/dev/null; then
+            run yay -S --needed --noconfirm bibata-cursor-theme-bin || true
+        fi
+    fi
+}
+
+cursor_theme_installed() {
+    local d
+    for d in "$HOME/.local/share/icons" "$HOME/.icons" /usr/share/icons; do
+        [ -d "$d/$1/cursors" ] && return 0
+    done
+    return 1
 }
 
 install_fedora() {
@@ -135,13 +155,33 @@ deploy dms/overrides.json "$HOME/.local/share/desktop-ricing/dms-overrides.json"
 run mkdir -p "$HOME/Pictures/Screenshots"
 ok "user config deployed"
 
+# ---------------------------------------------------------------- wayfire plugin
+# kde-scale: the Plasma-style open/close/minimize animation used by wayfire.ini.
+if command -v meson >/dev/null && pkg-config --exists wayfire 2>/dev/null; then
+    info "Building the kde-scale Wayfire animation plugin"
+    bdir="$(mktemp -d)"
+    if [ "$DRY" = 1 ]; then
+        echo "   [dry-run] meson setup + ninja install wayfire-plugins/kde-scale -> ~/.local/lib/wayfire"
+    elif meson setup "$bdir" "$REPO/wayfire-plugins/kde-scale" --prefix="$HOME/.local" --libdir=lib >/dev/null \
+        && ninja -C "$bdir" install >/dev/null; then
+        ok "kde-scale installed to ~/.local/lib/wayfire"
+    else
+        warn "kde-scale build failed: Wayfire windows will open without animation (set [animate] to zoom)"
+    fi
+    rm -rf "$bdir"
+else
+    warn "meson or Wayfire headers missing: skipped kde-scale (set [animate] to zoom in wayfire.ini)"
+fi
+
 # ---------------------------------------------------------------- system bits
 if [ "$DO_SYSTEM" = 1 ]; then
-    info "Installing the 'labwc + DMS' login session"
-    tmpdesk="$(mktemp)"
-    sed "s#@HOME@#$HOME#g" "$REPO/system/labwc-hybrid.desktop.in" > "$tmpdesk"
-    run sudo install -Dm644 "$tmpdesk" /usr/share/wayland-sessions/labwc-hybrid.desktop
-    rm -f "$tmpdesk"
+    info "Installing the 'labwc + DMS' and 'Wayfire + DMS' login sessions"
+    for sess in labwc-hybrid wayfire-dms; do
+        tmpdesk="$(mktemp)"
+        sed "s#@HOME@#$HOME#g" "$REPO/system/$sess.desktop.in" > "$tmpdesk"
+        run sudo install -Dm644 "$tmpdesk" "/usr/share/wayland-sessions/$sess.desktop"
+        rm -f "$tmpdesk"
+    done
     if ! id -nG "$USER" | tr ' ' '\n' | grep -qx input; then
         info "Adding $USER to the 'input' group (touchpad gestures; needs re-login)"
         run sudo usermod -aG input "$USER"
@@ -152,9 +192,28 @@ fi
 
 # ---------------------------------------------------------------- desktop tweaks
 info "Applying desktop tweaks"
-if command -v gsettings >/dev/null; then
-    run gsettings set org.gnome.desktop.interface cursor-size 32 || true
+CURSOR_THEME=Bibata-Modern-Classic
+CURSOR_SIZE=36
+if ! cursor_theme_installed "$CURSOR_THEME"; then
+    warn "$CURSOR_THEME cursor not installed, using breeze_cursors"
+    CURSOR_THEME=breeze_cursors
+    run sed -i "s/^XCURSOR_THEME=.*/XCURSOR_THEME=$CURSOR_THEME/" "$HOME/.config/labwc/environment"
 fi
+if command -v gsettings >/dev/null; then
+    run gsettings set org.gnome.desktop.interface cursor-theme "$CURSOR_THEME" || true
+    run gsettings set org.gnome.desktop.interface cursor-size "$CURSOR_SIZE" || true
+fi
+for ini in "$HOME/.config/gtk-3.0/settings.ini" "$HOME/.config/gtk-4.0/settings.ini"; do
+    [ "$DRY" = 1 ] && { echo "   [dry-run] cursor $CURSOR_THEME $CURSOR_SIZE -> $ini"; continue; }
+    backup "$ini"
+    mkdir -p "$(dirname "$ini")"
+    [ -f "$ini" ] || printf '[Settings]\n' > "$ini"
+    for kv in "gtk-cursor-theme-name=$CURSOR_THEME" "gtk-cursor-theme-size=$CURSOR_SIZE"; do
+        if grep -q "^${kv%%=*}=" "$ini"; then sed -i "s/^${kv%%=*}=.*/$kv/" "$ini"; else sed -i "/^\[Settings\]/a $kv" "$ini"; fi
+    done
+done
+run mkdir -p "$HOME/.icons/default"
+[ "$DRY" = 1 ] || printf '[Icon Theme]\nInherits=%s\n' "$CURSOR_THEME" > "$HOME/.icons/default/index.theme"
 if [ -f "$HOME/.config/kdeglobals" ] && command -v kwriteconfig6 >/dev/null; then
     backup "$HOME/.config/kdeglobals"
     run kwriteconfig6 --file kdeglobals --group General --key TerminalApplication ghostty
@@ -174,7 +233,7 @@ fi
 # ---------------------------------------------------------------- verify
 info "Checking required commands"
 missing=()
-for cmd in labwc dms quickshell ghostty fish wtype wlr-randr swayidle wl-paste cliphist inotifywait libinput-gestures grim slurp python3; do
+for cmd in labwc wayfire dms quickshell ghostty fish wtype wlr-randr swayidle wl-paste cliphist inotifywait libinput-gestures grim slurp python3; do
     command -v "$cmd" >/dev/null || missing+=("$cmd")
 done
 if [ "${#missing[@]}" -eq 0 ]; then
@@ -187,5 +246,5 @@ mode_line="$(sh "$REPO/home/.local/bin/labwc-session" --check 2>/dev/null | head
 [ -n "$mode_line" ] && info "Rendering at login: $mode_line (software = no 3D GPU, CPU rendering)"
 
 echo
-ok "Done. Log out, pick 'labwc + DMS' on the login screen, and log in."
-echo "   Edit ~/.config/labwc/outputs.sh for your monitor scale/mode."
+ok "Done. Log out, pick 'labwc + DMS' or 'Wayfire + DMS' (window animations) on the login screen, and log in."
+echo "   Set your monitor scale/mode in ~/.config/labwc/outputs.sh and [output:*] in ~/.config/wayfire/wayfire.ini."

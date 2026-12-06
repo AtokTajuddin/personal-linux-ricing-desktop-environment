@@ -7,7 +7,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 fail=0
 
-# fixture <name> <has-render-node 0|1> <card:driver:boot_vga[:connected]>...
+# fixture <name> <has-render-node 0|1> <card:driver:boot_vga[:connected|disconnected]>...
 fixture() {
     name=$1 render=$2
     shift 2
@@ -20,17 +20,18 @@ SPEC
         ln -s "$TMP/$name/drivers/$driver" "$TMP/$name/sys/$card/device/driver"
         echo "$bootvga" > "$TMP/$name/sys/$card/device/boot_vga"
         touch "$TMP/$name/dri/$card"
-        if [ -n "$connected" ]; then
+        if [ -n "$connected" ]; then  # connected | disconnected (port present, no monitor)
             mkdir -p "$TMP/$name/sys/$card-HDMI-A-1"
-            echo connected > "$TMP/$name/sys/$card-HDMI-A-1/status"
+            echo "$connected" > "$TMP/$name/sys/$card-HDMI-A-1/status"
         fi
     done
     [ "$render" = 1 ] && touch "$TMP/$name/dri/renderD128"
     return 0
 }
 
-expect() { # expect <name> <mode> [WLR_DRM_DEVICES]
-    out="$(env -i PATH="$PATH" DRM_SYSFS="$TMP/$1/sys" DRI_DIR="$TMP/$1/dri" sh "$SESSION" --check)"
+expect() { # expect <name> <mode> [WLR_DRM_DEVICES]   (extra env via EXTRA="VAR=x")
+    # shellcheck disable=SC2086
+    out="$(env -i PATH="$PATH" ${EXTRA:-} DRM_SYSFS="$TMP/$1/sys" DRI_DIR="$TMP/$1/dri" sh "$SESSION" --check)"
     mode="$(echo "$out" | sed -n 's/^mode=\([a-z]*\).*/\1/p')"
     devices="$(echo "$out" | sed -n 's/^WLR_DRM_DEVICES=//p')"
     want_devices="${3:-}"
@@ -50,6 +51,7 @@ fixture virtio-3d   1 card0:virtio_gpu:1
 fixture single-gpu  1 card0:amdgpu:1
 fixture hybrid      1 card0:nvidia:0 card1:amdgpu:1
 fixture hybrid-hdmi 1 card0:nvidia:0:connected card1:i915:1
+fixture hybrid-port 1 card0:nvidia:0:disconnected card1:amdgpu:1
 
 expect simpledrm   software
 expect qemu-bochs  software
@@ -58,6 +60,8 @@ expect virtio-3d   gpu
 expect single-gpu  gpu
 expect hybrid      hybrid "card1"
 expect hybrid-hdmi hybrid "card1:$TMP/hybrid-hdmi/dri/card0"
+expect hybrid-port hybrid "card1:$TMP/hybrid-port/dri/card0"
+EXTRA=LABWC_DGPU_DISPLAYS=login expect hybrid-port hybrid "card1"
 
 forced="$(env -i PATH="$PATH" DRM_SYSFS="$TMP/single-gpu/sys" DRI_DIR="$TMP/single-gpu/dri" LABWC_RENDER_MODE=software sh "$SESSION" --check)"
 if echo "$forced" | grep -q '^WLR_RENDERER=pixman$'; then echo "ok   forced software sets pixman"; else echo "FAIL forced software"; fail=1; fi

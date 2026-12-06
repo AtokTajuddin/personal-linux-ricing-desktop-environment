@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Set the [decoration] colors in ~/.config/wayfire/wayfire.ini from the current DMS
+(matugen) palette. Wayfire reloads the file by itself. Run at login and whenever the
+DMS theme changes. Only the color lines are touched; the rest of the file is kept."""
+import json, os, re, sys
+
+src = os.path.expanduser('~/.cache/dms/dms-colors.json')
+ini = os.path.expanduser('~/.config/wayfire/wayfire.ini')
+try:
+    data = json.load(open(src))
+except Exception as e:
+    sys.exit(f'cannot read {src}: {e}')
+mode = data.get('mode', 'dark')
+c = data['colors'].get(mode) or data['colors']['dark']
+# '#' starts a comment in wayfire.ini, so colors are written as \#rrggbbaa
+rgba = lambda k, fb: '\\' + (c.get(k) or fb) + 'ff'
+want = {
+    'active_color': rgba('surface_container_high', '#2b292f'),
+    'inactive_color': rgba('surface_container', '#211f24'),
+    'font_color': rgba('on_surface', '#e6e0e9'),
+}
+
+def add_missing(out):
+    pos = len(out)
+    while pos and not out[pos - 1].strip():  # before the blank lines that end the section
+        pos -= 1
+    out[pos:pos] = [f'{k} = {v}' for k, v in want.items() if k not in seen]
+
+
+lines = open(ini).read().split('\n')
+out, section, seen = [], None, set()
+for line in lines:
+    m = re.match(r'\s*\[([^\]]+)\]', line)
+    if m:
+        if section == 'decoration':  # add keys missing from the section
+            add_missing(out)
+        section = m.group(1)
+    elif section == 'decoration':
+        k = line.split('=', 1)[0].strip()
+        if k in want:
+            seen.add(k)
+            line = f'{k} = {want[k]}'
+    out.append(line)
+if section == 'decoration':
+    add_missing(out)
+if 'decoration' not in [re.match(r'\s*\[([^\]]+)\]', l).group(1) for l in lines if re.match(r'\s*\[([^\]]+)\]', l)]:
+    out += ['', '[decoration]'] + [f'{k} = {v}' for k, v in want.items()]
+
+new = '\n'.join(out)
+if new != '\n'.join(lines):
+    tmp = ini + '.tmp'
+    open(tmp, 'w').write(new)
+    os.replace(tmp, ini)
+    print(f'updated {ini} ({mode}, titlebar {want["active_color"]})')
+else:
+    print('unchanged')

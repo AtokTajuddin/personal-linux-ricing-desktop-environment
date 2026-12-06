@@ -16,7 +16,7 @@
     <font place="OnScreenDisplay"><name>Inter</name><size>10</size></font>
   </theme>
 
-  <placement><policy>cascade</policy></placement>
+  <placement><policy>center</policy></placement>
 
   <!-- Drag a window to a screen edge to snap, to the top edge to maximize (KDE/GNOME style) -->
   <snapping>
@@ -65,6 +65,7 @@
     <keybind key="W-n"><action name="Execute" command="dms ipc call notifications toggle" /></keybind>
     <keybind key="W-comma"><action name="Execute" command="dms ipc call settings toggle" /></keybind>
     <keybind key="W-Escape"><action name="Execute" command="dms ipc call powermenu toggle" /></keybind>
+    <keybind key="W-p"><action name="Execute" command="@HOME@/.local/bin/display-mode" /></keybind>
 
     <!-- Apps (default terminal: Ghostty) -->
     <keybind key="C-A-t"><action name="Execute" command="ghostty" /></keybind>
@@ -85,6 +86,11 @@
     <keybind key="XF86AudioLowerVolume"><action name="Execute" command="dms ipc call audio decrement 3" /></keybind>
     <keybind key="XF86AudioMute"><action name="Execute" command="dms ipc call audio mute" /></keybind>
     <keybind key="XF86AudioMicMute"><action name="Execute" command="dms ipc call audio micmute" /></keybind>
+    <keybind key="XF86AudioPlay"><action name="Execute" command="dms ipc call mpris playPause" /></keybind>
+    <keybind key="XF86AudioPause"><action name="Execute" command="dms ipc call mpris pause" /></keybind>
+    <keybind key="XF86AudioStop"><action name="Execute" command="dms ipc call mpris stop" /></keybind>
+    <keybind key="XF86AudioNext"><action name="Execute" command="dms ipc call mpris next" /></keybind>
+    <keybind key="XF86AudioPrev"><action name="Execute" command="dms ipc call mpris previous" /></keybind>
     <keybind key="XF86MonBrightnessUp"><action name="Execute" command="dms ipc call brightness increment 5" /></keybind>
     <keybind key="XF86MonBrightnessDown"><action name="Execute" command="dms ipc call brightness decrement 5" /></keybind>
 

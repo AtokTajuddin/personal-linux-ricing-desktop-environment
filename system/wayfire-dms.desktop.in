@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Wayfire + DMS
+Comment=Wayfire with window animations and Dux Modular Shell (iGPU rendering, dGPU offload)
+Exec=@HOME@/.local/bin/wayfire-session
+Type=Application
+DesktopNames=wayfire;wlroots

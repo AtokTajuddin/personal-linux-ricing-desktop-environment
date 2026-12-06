@@ -18,11 +18,12 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck libxml2-utils
       - name: shellcheck
         run: |
-          shellcheck -s sh home/.local/bin/labwc-session home/.config/labwc/autostart \
-            home/.config/labwc/outputs.sh tests/render-mode.sh
+          shellcheck -s sh home/.local/bin/labwc-session home/.local/bin/wayfire-session \
+            home/.config/labwc/autostart home/.config/wayfire/autostart \
+            home/.config/labwc/outputs.sh tests/render-mode.sh tests/wayfire-config.sh tests/display-mode.sh
           shellcheck install.sh sync.sh
       - name: Python scripts compile
-        run: python3 -m py_compile scripts/ricing-apply-dms home/.local/bin/labwc-dms-theme
+        run: python3 -m py_compile scripts/ricing-apply-dms home/.local/bin/labwc-dms-theme home/.local/bin/wayfire-dms-theme home/.local/bin/display-mode
       - name: XML and JSON are valid
         run: |
           xmllint --noout home/.config/labwc/*.xml
@@ -31,6 +32,10 @@ jobs:
           done
       - name: Rendering mode detection
         run: sh tests/render-mode.sh
+      - name: Wayfire config
+        run: sh tests/wayfire-config.sh
+      - name: Display mode switching
+        run: sh tests/display-mode.sh
 
   installer:
     runs-on: ubuntu-latest

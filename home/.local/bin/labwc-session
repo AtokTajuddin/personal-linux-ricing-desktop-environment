@@ -1,25 +1,39 @@
 #!/bin/sh
-# labwc session launcher. Picks the right rendering setup at every login:
+# Session launcher for labwc (default) and Wayfire (SESSION_COMPOSITOR=wayfire, or run
+# through the wayfire-session wrapper). Picks the right rendering setup at every login:
 #
 #   hybrid   laptop with iGPU + dGPU (e.g. AMD/Intel + NVIDIA): the GPU that drives the
 #            built-in display (boot_vga=1) renders the desktop, so a proprietary-driver
-#            dGPU never does. Other GPUs are added only when one of their outputs has a
-#            monitor plugged in at login, or when LABWC_WITH_ALL_GPUS=1.
+#            dGPU never does. Other GPUs that have display ports (HDMI/DP wired to the
+#            dGPU) are added too, only as outputs, so a monitor can be plugged in at any
+#            time; the dGPU still runtime-suspends while no monitor is on it.
+#            LABWC_DGPU_DISPLAYS=login adds them only when a monitor is plugged in at
+#            login, =off never.
 #   gpu      single GPU: wlroots defaults.
 #   software no 3D-capable GPU (VMs without 3D acceleration, servers, simpledrm/efifb
-#            framebuffers, missing drivers): labwc renders on the CPU with pixman and
+#            framebuffers, missing drivers): the compositor renders on the CPU with pixman and
 #            OpenGL apps (DMS/quickshell, Ghostty) use Mesa's llvmpipe.
 #
 # Overrides: LABWC_RENDER_MODE=software|gpu forces a mode.
-# Check what would be used without starting labwc:  labwc-session --check
+# Check what would be used without starting anything:  labwc-session --check
 #
 # cardN numbers can change between boots, so everything is resolved at login time.
 
+COMPOSITOR="${SESSION_COMPOSITOR:-labwc}"
 DRM_SYSFS="${DRM_SYSFS:-/sys/class/drm}"
 DRI_DIR="${DRI_DIR:-/dev/dri}"
 
 # KMS-only drivers: they can show a picture but have no 3D engine.
 SOFTWARE_DRIVERS=" simpledrm simple-framebuffer efifb vesafb ofdrm bochs bochs-drm cirrus cirrus-qemu qxl hyperv_drm vboxvideo ast mgag200 udl gm12u320 gud vkms "
+
+# True if the card has display connectors (HDMI/DP/eDP), not only a render engine.
+has_ports() {
+    for c in "$1"-*; do
+        case "${c##*/}" in *-Writeback-*) continue ;; esac
+        [ -e "$c/status" ] && return 0
+    done
+    return 1
+}
 
 primary=""
 others=""
@@ -35,6 +49,8 @@ for dev in "$DRM_SYSFS"/card[0-9]*; do
     if [ "$(cat "$dev/device/boot_vga" 2>/dev/null)" = 1 ]; then
         primary="$node"
     elif [ "$LABWC_WITH_ALL_GPUS" = 1 ] || grep -qx connected "$dev"-*/status 2>/dev/null; then
+        others="$others:$node"
+    elif [ "${LABWC_DGPU_DISPLAYS:-hotplug}" = hotplug ] && has_ports "$dev"; then
         others="$others:$node"
     fi
 done
@@ -70,22 +86,71 @@ esac
 export LABWC_RENDER_MODE="$mode"
 
 if [ "$1" = "--check" ]; then
-    echo "mode=$mode cards=$cards gpu3d=$gpu3d"
+    echo "mode=$mode cards=$cards gpu3d=$gpu3d compositor=$COMPOSITOR"
     env | grep -E '^(WLR_|LIBGL_|GALLIUM_|__GLX|__EGL)' | sort
     exit 0
 fi
 
-[ "$mode" = software ] && exec labwc "$@"
+# xdg-desktop-portal only sees the backends this desktop uses (gtk, wlr, kde file chooser,
+# gnome-keyring). Without this it also starts the cosmic, gnome and hyprland backends
+# (~250 MB). Other sessions (Plasma, GNOME, Hyprland) are not affected.
+portals="$HOME/.local/share/desktop-ricing/portals"
+if mkdir -p "$portals" 2>/dev/null; then
+    rm -f "$portals"/*.portal
+    for p in gtk wlr kde gnome-keyring; do
+        for d in /usr/share/xdg-desktop-portal/portals /usr/local/share/xdg-desktop-portal/portals; do
+            [ -f "$d/$p.portal" ] && { ln -sf "$d/$p.portal" "$portals/$p.portal"; break; }
+        done
+    done
+    export XDG_DESKTOP_PORTAL_DIR="$portals"
+fi
 
-# GPU mode: if labwc dies right away (broken driver, VM without 3D acceleration,
+case "$COMPOSITOR" in
+    wayfire)
+        # labwc reads its environment file itself; Wayfire has no such file, so export it here.
+        # Parsed line by line because values such as "wayland;xcb" are not valid shell.
+        envfile="$HOME/.config/wayfire/environment"
+        if [ -f "$envfile" ]; then
+            while IFS= read -r line || [ -n "$line" ]; do
+                # shellcheck disable=SC2163  # exporting the NAME=value pair itself
+                case "$line" in ''|'#'*) ;; *=*) export "$line" ;; esac
+            done < "$envfile"
+        fi
+        export XDG_SESSION_TYPE=wayland
+        set -- wayfire -c "$HOME/.config/wayfire/wayfire.ini" "$@"
+        ;;
+    *) set -- labwc "$@" ;;
+esac
+
+# The portal restriction was pushed into the systemd user manager by autostart; drop it
+# when the session ends so a Plasma/GNOME login right after this one gets every backend.
+end_session() {
+    systemctl --user unset-environment XDG_DESKTOP_PORTAL_DIR >/dev/null 2>&1
+    exit "$1"
+}
+
+if [ "$mode" = software ]; then
+    "$@"
+    end_session $?
+fi
+
+# GPU mode: if the compositor dies right away (broken driver, VM without 3D acceleration,
 # wlroots refusing a software GL driver), start again with software rendering.
 start=$(date +%s)
-labwc "$@"
+"$@"
 rc=$?
+if [ "$rc" -ne 0 ] && [ $(($(date +%s) - start)) -lt 15 ] && [ "$mode" = hybrid ] && [ -n "$others" ]; then
+    echo "labwc-session: $COMPOSITOR failed with all GPUs (exit $rc), retrying with $primary only" >&2
+    export WLR_DRM_DEVICES="$primary"
+    start=$(date +%s)
+    "$@"
+    rc=$?
+fi
 if [ "$rc" -ne 0 ] && [ $(($(date +%s) - start)) -lt 15 ]; then
-    echo "labwc-session: labwc failed in $mode mode (exit $rc), retrying with software rendering" >&2
+    echo "labwc-session: $COMPOSITOR failed in $mode mode (exit $rc), retrying with software rendering" >&2
     set_software
     export LABWC_RENDER_MODE=software
-    exec labwc "$@"
+    "$@"
+    rc=$?
 fi
-exit "$rc"
+end_session "$rc"

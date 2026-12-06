@@ -1,0 +1,38 @@
+# Run by Wayfire's autostart plugin at login (sh).
+
+# Wayfire does not export its environment to D-Bus/systemd itself; portals,
+# notifications and D-Bus-activated apps need it.
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_DESKTOP_PORTAL_DIR \
+  XCURSOR_THEME XCURSOR_SIZE QT_QPA_PLATFORM MOZ_ENABLE_WAYLAND ELECTRON_OZONE_PLATFORM_HINT TERMINAL >/dev/null 2>&1
+
+# Per-machine display layout (scale, mode), shared with the labwc session.
+[ -x "$HOME/.config/labwc/outputs.sh" ] && "$HOME/.config/labwc/outputs.sh" >/dev/null 2>&1
+
+# Shell: bar, dock, launcher, notifications, lock screen, polkit agent
+dms run >/tmp/dms-wayfire.log 2>&1 &
+
+wl-paste --watch cliphist store &
+gnome-keyring-daemon --start --components=secrets >/dev/null &
+swayidle -w \
+  timeout 600 'dms ipc call lock lock' \
+  timeout 900 'dms dpms off' resume 'dms dpms on' \
+  before-sleep 'dms ipc call lock lock' &
+
+# External monitor, fully automatic: a plugged-in monitor gets the last Super+P mode
+# (extend by default); if it is unplugged while the laptop panel is off, the panel comes back.
+"$HOME/.local/bin/display-mode" auto >/dev/null 2>&1
+( while [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do
+    timeout 60 udevadm monitor --udev --subsystem-match=drm 2>/dev/null | grep -q ' change ' || continue
+    sleep 2; "$HOME/.local/bin/display-mode" auto
+done ) >/dev/null 2>&1 &
+
+# Titlebar colors follow the DMS (matugen) palette; regenerate on theme change
+"$HOME/.local/bin/wayfire-dms-theme" >/dev/null 2>&1
+# The loop ends within 30 s of the session closing (the Wayland socket is gone).
+( while [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do
+    inotifywait -qq -t 30 -e close_write,moved_to "$HOME/.cache/dms/" || continue
+    sleep 0.5; "$HOME/.local/bin/wayfire-dms-theme"
+done ) >/dev/null 2>&1 &
+
+# First login after install: apply the DMS overrides once DMS has written its settings
+[ -f "$HOME/.local/state/desktop-ricing/dms-pending" ] && "$HOME/.local/bin/ricing-apply-dms" --wait >/tmp/ricing-apply-dms.log 2>&1 &

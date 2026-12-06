@@ -2,7 +2,7 @@
   "_comment": "Partial DMS settings applied on top of ~/.config/dms/settings.json by ricing-apply-dms. Only keys listed here are changed.",
   "bar": {
     "island": false,
-    "autoHide": false,
+    "autoHide": true,
     "autoHideDelay": 100,
     "visible": true
   },
@@ -39,12 +39,12 @@
   },
   "settings": {
     "cursorSettings": {
-      "size": 32
+      "size": 36
     }
   },
   "plugins": {
     "smartBarHide": {
-      "enabled": true
+      "enabled": false
     },
     "dockPinMatch": {
       "enabled": true

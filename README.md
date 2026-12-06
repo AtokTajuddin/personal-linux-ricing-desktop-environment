@@ -10,6 +10,7 @@
   <a href="https://fedoraproject.org"><img alt="Fedora: supported" src="https://img.shields.io/badge/Fedora-supported-51A2DA?logo=fedora&logoColor=white"></a>
   <a href="https://wayland.freedesktop.org"><img alt="Wayland" src="https://img.shields.io/badge/Wayland-native-FFBC00?logo=wayland&logoColor=white"></a>
   <a href="https://github.com/labwc/labwc"><img alt="labwc 0.20" src="https://img.shields.io/badge/labwc-0.20-6750a4"></a>
+  <a href="https://github.com/WayfireWM/wayfire"><img alt="Wayfire 0.11" src="https://img.shields.io/badge/Wayfire-0.11-6750a4"></a>
   <a href="https://github.com/duxlabs-dev/dux-shell"><img alt="DMS 2.1" src="https://img.shields.io/badge/DMS-2.1-6750a4"></a>
   <a href="#rendering-modes"><img alt="GPU: hybrid, single or none" src="https://img.shields.io/badge/GPU-hybrid_%7C_single_%7C_none-4f378b"></a>
 </p>
@@ -21,10 +22,18 @@
   <a href="https://github.com/AtokTajuddin/labwc-linux-ricing-desktop-environment/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/AtokTajuddin/labwc-linux-ricing-desktop-environment?style=flat&logo=github"></a>
 </p>
 
-A light, mouse-first Wayland desktop that behaves like KDE Plasma or GNOME. It uses
-[labwc](https://github.com/labwc/labwc) as the compositor and
-[DMS (Dux Modular Shell)](https://github.com/duxlabs-dev/dux-shell) as the bar, dock,
-launcher, notification center and lock screen.
+A light, mouse-first Wayland desktop that behaves like KDE Plasma or GNOME.
+[DMS (Dux Modular Shell)](https://github.com/duxlabs-dev/dux-shell) is the bar, dock,
+launcher, notification center and lock screen. There are two login sessions with the same
+shell, keybinds and theme:
+
+- **labwc + DMS** uses [labwc](https://github.com/labwc/labwc). It is the lightest option
+  and has no window animations.
+- **Wayfire + DMS** uses [Wayfire](https://github.com/WayfireWM/wayfire) and adds
+  Plasma-like animations: windows grow in from 80% and fade in when they open, and
+  shrink and fade out in place when they close or minimize, like Plasma's Scale effect.
+  Maximize and snapping morph smoothly. Dragging windows and
+  switching workspaces stay instant.
 
 Built and used daily on a hybrid-GPU laptop (AMD 680M + RTX 3070) running CachyOS. The
 installer supports Arch-based and Fedora-based systems.
@@ -39,9 +48,10 @@ installer supports Arch-based and Fedora-based systems.
 
 ## What you get
 
-- **Plasma-style top bar.** It hides while a maximized or fullscreen window is on the
-  current workspace and comes back when there is none, like Plasma's "Dodge Windows". DMS
-  has no smart hide on labwc, so the `smartBarHide` plugin provides it.
+- **Auto-hiding top bar.** It stays hidden until the pointer touches the top edge,
+  whatever the windows are doing. For Plasma's "Dodge Windows" instead (hide only while a
+  maximized or fullscreen window is on the workspace), enable the bundled `smartBarHide`
+  plugin: `dms ipc call plugins enable smartBarHide`.
 - **macOS-style dock.** It auto-hides, has no background box, magnifies icons on hover,
   and shows dots under running apps. Pinned and running icons are merged into one, for
   every app. The `dockPinMatch` plugin maps window app-ids to the pinned `.desktop` ids
@@ -56,14 +66,20 @@ installer supports Arch-based and Fedora-based systems.
 - **Runs with or without a GPU.** `labwc-session` picks the rendering setup at every
   login:
   - On hybrid laptops it renders on the GPU that drives the built-in panel, so the
-    NVIDIA dGPU never draws the desktop. The dGPU is only added when a monitor is
-    plugged into one of its ports at login.
+    NVIDIA dGPU never draws the desktop. Its HDMI/DP ports are still usable: the dGPU
+    is added for display output only, so a monitor can be plugged in at any time, and
+    it stays runtime-suspended while nothing is connected to it.
   - Without a 3D-capable GPU (VMs without 3D acceleration, servers, `simpledrm`/`efifb`
     framebuffers, missing drivers) it switches to software rendering. labwc draws with
     pixman, and DMS and Ghostty use Mesa llvmpipe.
   - If labwc fails to start on the GPU, it retries in software mode automatically.
 - **Touchpad.** Three-finger swipe switches workspace, with natural scroll and tap to
-  click.
+  click. On Wayfire the workspace follows your fingers.
+- **Only the portal backends it needs.** By default `xdg-desktop-portal` on a wlroots
+  desktop also starts the cosmic, gnome, hyprland and kde backends, about 250 MB, and
+  the hyprland one crashes outside Hyprland. Both sessions limit it to wlr (screenshots,
+  screen sharing), gtk, the kde file chooser and gnome-keyring. Plasma, GNOME and
+  Hyprland sessions are not affected.
 - **Quiet desktop.** Left/middle click and scroll on the wallpaper do nothing. Right
   click opens a small desktop menu.
 - **Ghostty** is the default terminal. Its own config is not part of this repo, so it
@@ -77,7 +93,7 @@ cd labwc-linux-ricing-desktop-environment
 ./install.sh
 ```
 
-Then log out, choose **labwc + DMS** on the login screen, and log in.
+Then log out, choose **labwc + DMS** or **Wayfire + DMS** on the login screen, and log in.
 
 `install.sh` does the following:
 
@@ -87,7 +103,7 @@ Then log out, choose **labwc + DMS** on the login screen, and log in.
   - Fedora uses `dnf`, plus the `duxlabs/dms` and `scottames/ghostty` COPRs.
 - Copies the config into `~`. Every file it replaces is backed up first to
   `~/.local/state/desktop-ricing/backups/<timestamp>/`.
-- Adds the login session to `/usr/share/wayland-sessions/`.
+- Adds both login sessions to `/usr/share/wayland-sessions/`.
 - Adds you to the `input` group, which the touchpad gestures need.
 - Merges the DMS tweaks (bar, dock, plugins, pinned apps) into your existing DMS
   settings, changing only the keys it sets. On a fresh install it waits for the first
@@ -100,7 +116,9 @@ Then log out, choose **labwc + DMS** on the login screen, and log in.
 | `--no-system` | Skip everything that needs `sudo` |
 
 After installing, set your display scale and mode in `~/.config/labwc/outputs.sh` (run
-`wlr-randr` to list outputs).
+`wlr-randr` to list outputs). For the Wayfire session, also set it in the
+`[output:<name>]` section of `~/.config/wayfire/wayfire.ini`: Wayfire re-applies that
+section whenever the file is saved, which would otherwise reset the scale to 100%.
 
 ### Keeping the repo up to date
 
@@ -115,6 +133,7 @@ home path into `@HOME@`. Check the result with `git diff` and commit.
 | `Ctrl+Alt+T` / `Super+Enter` | Ghostty |
 | `Super+E` | File manager |
 | `Alt+Tab` / `Super+Tab` | Switch windows |
+| `Super+S` / `Super+W` | Overview of all windows / of all workspaces (Wayfire) |
 | `Super+Left` / `Super+Right` | Snap to the left or right half |
 | `Super+Up` / `Super+Down` | Maximize / minimize |
 | `Super+D` | Show desktop |
@@ -130,7 +149,9 @@ home path into `@HOME@`. Check the result with `git diff` and commit.
 | `Super+,` | DMS settings |
 | `Super+L` | Lock |
 | `Super+Escape` | Power menu |
-| `Super+Shift+R` | Reload labwc config |
+| `Super+P` | Display mode: extend, mirror (Wayfire), external only, laptop only. A plugged-in monitor gets the last mode automatically (extend by default) |
+| Media keys (headset/keyboard) | Play/pause, next, previous, stop for the player shown in DMS |
+| `Super+Shift+R` | Reload labwc config (Wayfire reloads `wayfire.ini` on save) |
 | `Super` + left/right drag | Move / resize a window |
 
 Screenshots are saved to `~/Pictures/Screenshots` and copied to the clipboard.
@@ -142,22 +163,28 @@ The Pomodoro timer can also be driven from a terminal or your own keybinds:
 
 ```
 home/.config/labwc/        rc.xml, menu.xml, environment, autostart, outputs.sh
+home/.config/wayfire/      wayfire.ini (animations, keybinds), environment, autostart
+home/.config/xdg-desktop-portal/  portal backends for both sessions
 home/.config/dms/plugins/  smartBarHide, dockPinMatch (daemons), pomodoro (bar widget)
-home/.local/bin/           labwc-session (GPU-aware launcher), labwc-dms-theme
+home/.local/bin/           labwc-session / wayfire-session (GPU-aware launcher),
+                           labwc-dms-theme / wayfire-dms-theme (titlebar colors)
 dms/overrides.json         DMS settings applied on top of yours
 scripts/ricing-apply-dms   merges overrides.json into the DMS config
 system/                    login session entry
-tests/                     rendering-mode detection tests (run in CI)
+wayfire-plugins/kde-scale/ "kscale" animation plugin for Wayfire (built by install.sh)
+home/.local/bin/display-mode  Super+P switcher for an external monitor (HDMI/DP)
+tests/                     rendering-mode detection and Wayfire config tests (run in CI)
 assets/                    logo
 ```
 
 ## Rendering modes
 
-`labwc-session --check` prints the mode it would use and the environment it sets.
+`labwc-session --check` (or `wayfire-session --check`) prints the mode it would use and
+the environment it sets. Both sessions use the same detection.
 
 | Mode | When | Setup |
 |---|---|---|
-| `hybrid` | More than one GPU | Only the GPU behind the built-in display, plus any GPU with a monitor connected |
+| `hybrid` | More than one GPU | The GPU behind the built-in display renders; other GPUs with display ports are added for output only (`LABWC_DGPU_DISPLAYS=login` adds them only when a monitor is connected at login, `off` never) |
 | `gpu` | One 3D-capable GPU | wlroots defaults |
 | `software` | No render node, or only KMS-only drivers (`simpledrm`, `efifb`, `bochs`, `qxl`, `vboxvideo`, ...) | `WLR_RENDERER=pixman`, `LIBGL_ALWAYS_SOFTWARE=1` (llvmpipe), software cursor |
 
@@ -165,6 +192,38 @@ To force a mode, set `LABWC_RENDER_MODE=software` or `LABWC_RENDER_MODE=gpu`, fo
 example in the `Exec=` line of `/usr/share/wayland-sessions/labwc-hybrid.desktop`. In
 software mode everything runs on the CPU. If it feels slow, turn off blur and
 animations in DMS settings.
+
+## Wayfire session
+
+Animations and the overview are set in `~/.config/wayfire/wayfire.ini`. Wayfire
+applies changes as soon as the file is saved. Useful options:
+
+| Section | Option | Default here |
+|---|---|---|
+| `[animate]` | `open_animation`, `close_animation`, `minimize_animation` | `kscale` (also `zoom`, `fade`, `fire`, `zap`, `spin`, `squeezimize`, `none`) |
+| `[animate]` | `duration` | `220ms` (`kscale` always eases out-cubic) |
+| `[grid]` | `type`, `duration` | `crossfade`, `220ms circle` (maximize and snap) |
+| `[vswitch]` | `duration` | `0ms` (instant; e.g. `300ms circle` to slide) |
+| `[core]` `plugins` | `blur` | off: Wayfire 0.11's blur flickers on translucent windows while typing; add it back to try |
+
+`kscale` comes from a small plugin in `wayfire-plugins/kde-scale`, which `install.sh`
+builds into `~/.local/lib/wayfire` (it needs `meson` and the Wayfire headers). Rebuild it
+after a Wayfire upgrade by running `./install.sh --no-packages` again. If it is missing,
+windows open without animation; set the three `[animate]` options to `zoom` instead.
+
+Wayfire is not heavier than labwc. In a headless test with DMS running and this config,
+Wayfire used 140 to 165 MB RSS. labwc in daily use on two monitors uses about 205 MB.
+
+Known limits:
+
+- Wayfire has no ext-workspace protocol, so the DMS workspace widget shows nothing. Use
+  `Super+W`, the three-finger swipe, or `Super+Ctrl+Left/Right`.
+- Server-side titlebars are square and have no shadow. GTK/libadwaita apps keep their own
+  rounded headers.
+- The `wayfire-plugins-extra` 0.10 package does not load in Wayfire 0.11 (pixdecor,
+  winshadows and others fail with missing symbols), so it is not used.
+- The optional `smartBarHide` plugin only reacts to the focused window there, because
+  Wayfire does not report workspaces to DMS.
 
 ## Notes
 

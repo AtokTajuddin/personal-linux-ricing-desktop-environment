@@ -1,5 +1,9 @@
 # Run by labwc at login (sh).
 
+# labwc exports WAYLAND_DISPLAY etc. to D-Bus itself; the portal backend list
+# (set by labwc-session) has to be added for xdg-desktop-portal.
+dbus-update-activation-environment --systemd XDG_DESKTOP_PORTAL_DIR >/dev/null 2>&1
+
 # Per-machine display layout (scale, mode). Edit outputs.sh for your monitors.
 [ -x "$HOME/.config/labwc/outputs.sh" ] && "$HOME/.config/labwc/outputs.sh" >/dev/null 2>&1
 
@@ -16,9 +20,21 @@ swayidle -w \
 # 3-finger touchpad swipe (switch workspace)
 libinput-gestures >/tmp/libinput-gestures.log 2>&1 &
 
+# External monitor, fully automatic: a plugged-in monitor gets the last Super+P mode
+# (extend by default); if it is unplugged while the laptop panel is off, the panel comes back.
+"$HOME/.local/bin/display-mode" auto >/dev/null 2>&1
+( while [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do
+    timeout 60 udevadm monitor --udev --subsystem-match=drm 2>/dev/null | grep -q ' change ' || continue
+    sleep 2; "$HOME/.local/bin/display-mode" auto
+done ) >/dev/null 2>&1 &
+
 # Titlebar/menu colors follow the DMS (matugen) palette; regenerate on theme change
 "$HOME/.local/bin/labwc-dms-theme" >/dev/null 2>&1
-( while inotifywait -qq -e close_write,moved_to "$HOME/.cache/dms/"; do sleep 0.5; "$HOME/.local/bin/labwc-dms-theme"; done ) >/dev/null 2>&1 &
+# The loop ends within 30 s of the session closing (the Wayland socket is gone).
+( while [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do
+    inotifywait -qq -t 30 -e close_write,moved_to "$HOME/.cache/dms/" || continue
+    sleep 0.5; "$HOME/.local/bin/labwc-dms-theme"
+done ) >/dev/null 2>&1 &
 
 # First login after install: apply the DMS overrides once DMS has written its settings
 [ -f "$HOME/.local/state/desktop-ricing/dms-pending" ] && "$HOME/.local/bin/ricing-apply-dms" --wait >/tmp/ricing-apply-dms.log 2>&1 &
