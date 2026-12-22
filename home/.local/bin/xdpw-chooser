@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+"""Screen-share source picker for xdg-desktop-portal-wlr (chooser_type=dmenu).
+
+GNOME-style dialog: tabs "Jendela" / "Layar", app icon + title per window,
+"Batal" / "Bagikan". xdpw writes one label per line on stdin
+("Monitor: <name> <description>", "Window: <title> (<identifier>)") and reads
+the chosen label from stdout; printing nothing means "cancelled".
+
+A screen-only request with a single monitor is answered at once, no dialog.
+Window icons come from Wayfire IPC (title -> app-id); without IPC every
+window gets a generic icon.
+
+Test hooks: --self-test (parsing/icon logic, no display needed);
+XDPW_CHOOSER_AUTOSELECT=<row> picks that row of the opening tab and shares.
+"""
+import glob
+import json
+import os
+import socket
+import struct
+import sys
+
+GENERIC_ICON = "application-x-executable"
+MONITOR_ICON = "video-display"
+
+
+# ---------------------------------------------------------------- parsing --
+
+def parse_labels(lines):
+    """Split xdpw labels into monitors and windows (dicts keep the raw label)."""
+    monitors, windows = [], []
+    for raw in lines:
+        label = raw.rstrip("\n")
+        if label.startswith("Monitor: "):
+            rest = label[len("Monitor: "):]
+            name, _, desc = rest.partition(" ")
+            monitors.append({"label": label, "name": name, "description": desc.strip()})
+        elif label.startswith("Window: "):
+            rest = label[len("Window: "):]
+            # Titles may contain parentheses: the identifier is the last group.
+            title, identifier = rest, ""
+            if rest.endswith(")") and " (" in rest:
+                cut = rest.rindex(" (")
+                title, identifier = rest[:cut], rest[cut + 2:-1]
+            windows.append({"label": label, "title": title, "identifier": identifier})
+    return monitors, windows
+
+
+def immediate_choice(monitors, windows):
+    """Label to print without showing the dialog, or None."""
+    if not windows and len(monitors) == 1:
+        return monitors[0]["label"]
+    return None
+
+
+# ------------------------------------------------------------ wayfire ipc --
+
+def wayfire_socket():
+    path = os.environ.get("WAYFIRE_SOCKET")
+    if path and os.path.exists(path):
+        return path
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    display = os.environ.get("WAYLAND_DISPLAY", "wayland-1")
+    found = sorted(glob.glob(os.path.join(runtime, f"wayfire-{display}-*.socket")))
+    return found[0] if found else None
+
+
+def list_views(path, timeout=1.0):
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    try:
+        sock.connect(path)
+        msg = json.dumps({"method": "window-rules/list-views", "data": {}}).encode()
+        sock.sendall(struct.pack("<I", len(msg)) + msg)
+        size = struct.unpack("<I", sock.recv(4))[0]
+        buf = b""
+        while len(buf) < size:
+            chunk = sock.recv(size - len(buf))
+            if not chunk:
+                break
+            buf += chunk
+        return json.loads(buf)
+    finally:
+        sock.close()
+
+
+def app_ids_by_title(views):
+    result = {}
+    for view in views if isinstance(views, list) else []:
+        title, app_id = view.get("title"), view.get("app-id")
+        if title and app_id and view.get("type") == "toplevel":
+            result.setdefault(title, app_id)
+    return result
+
+
+def lookup_app_ids():
+    path = wayfire_socket()
+    if not path:
+        return {}
+    try:
+        return app_ids_by_title(list_views(path))
+    except (OSError, ValueError, struct.error):
+        return {}
+
+
+# ------------------------------------------------------------------ icons --
+
+def _desktop_app_info_class():
+    import gi
+    try:
+        gi.require_version("GioUnix", "2.0")
+        from gi.repository import GioUnix
+        return GioUnix.DesktopAppInfo
+    except (ValueError, ImportError):
+        from gi.repository import Gio
+        return Gio.DesktopAppInfo
+
+
+def desktop_info(app_id):
+    """DesktopAppInfo for an app-id, trying the usual spellings."""
+    from gi.repository import Gio
+    if not app_id:
+        return None
+    cls = _desktop_app_info_class()
+    for name in (app_id, app_id.lower(), app_id.split(".")[-1].lower()):
+        try:
+            info = cls.new(name + ".desktop")
+        except TypeError:
+            info = None
+        if info:
+            return info
+    # Fall back to StartupWMClass (Zoom, Electron apps).
+    for info in Gio.AppInfo.get_all():
+        wm_class = info.get_string("StartupWMClass") if hasattr(info, "get_string") else None
+        if wm_class and wm_class.lower() == app_id.lower():
+            return info
+    return None
+
+
+def icon_and_name(app_id, theme=None):
+    """(Gio.Icon or icon-name str, app display name)."""
+    info = desktop_info(app_id) if app_id else None
+    if info and info.get_icon():
+        return info.get_icon(), info.get_display_name()
+    if app_id and theme is not None:
+        for name in (app_id, app_id.lower()):
+            if theme.has_icon(name):
+                return name, app_id
+    return GENERIC_ICON, app_id or ""
+
+
+# ---------------------------------------------------------------- dialog --
+
+def run_dialog(monitors, windows):
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Adw", "1")
+    from gi.repository import Adw, Gdk, Gio, GLib, Gtk
+
+    app_ids = lookup_app_ids()
+    chosen = {"label": None}
+    app = Adw.Application(application_id="org.desktopricing.ShareChooser",
+                          flags=Gio.ApplicationFlags.NON_UNIQUE)
+
+    def on_activate(app):
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+        win = Adw.ApplicationWindow(application=app, title="Bagikan layar")
+        win.set_default_size(480, 540)
+        stack = Adw.ViewStack()
+        lists = []
+
+        share = Gtk.Button(label="Bagikan", sensitive=False)
+        share.add_css_class("suggested-action")
+        share.add_css_class("pill")
+        cancel = Gtk.Button(label="Batal")
+        cancel.add_css_class("pill")
+
+        def current_list():
+            name = stack.get_visible_child_name()
+            return next((lb for n, lb in lists if n == name), None)
+
+        def finish(label):
+            chosen["label"] = label
+            win.close()
+
+        def selected_label():
+            lb = current_list()
+            row = lb.get_selected_row() if lb else None
+            return getattr(row, "xdpw_label", None) if row else None
+
+        def update_share(*_):
+            share.set_sensitive(selected_label() is not None)
+
+        def make_page(name, title, icon_name, entries):
+            listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE, valign=Gtk.Align.START)
+            listbox.add_css_class("boxed-list")
+            for entry in entries:
+                row = Adw.ActionRow(title=GLib.markup_escape_text(entry["title"]),
+                                    subtitle=GLib.markup_escape_text(entry["subtitle"]),
+                                    activatable=True)
+                row.set_title_lines(1)
+                img = Gtk.Image(pixel_size=32)
+                if isinstance(entry["icon"], str):
+                    img.set_from_icon_name(entry["icon"])
+                else:
+                    img.set_from_gicon(entry["icon"])
+                row.add_prefix(img)
+                row.xdpw_label = entry["label"]
+                listbox.append(row)
+            listbox.connect("row-selected", update_share)
+            listbox.connect("row-activated", lambda _lb, row: finish(row.xdpw_label))
+            clamp = Adw.Clamp(maximum_size=560, child=listbox,
+                              margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
+            scroller = Gtk.ScrolledWindow(child=clamp, vexpand=True,
+                                          hscrollbar_policy=Gtk.PolicyType.NEVER)
+            stack.add_titled_with_icon(scroller, name, title, icon_name)
+            lists.append((name, listbox))
+            return listbox
+
+        if windows:
+            entries = []
+            for w in windows:
+                icon, app_name = icon_and_name(app_ids.get(w["title"]), theme)
+                entries.append({"label": w["label"], "title": w["title"] or app_name or "Tanpa judul",
+                                "subtitle": app_name, "icon": icon})
+            make_page("windows", "Jendela", "focus-windows-symbolic", entries)
+        if monitors:
+            entries = [{"label": m["label"], "title": m["description"] or m["name"],
+                        "subtitle": m["name"], "icon": MONITOR_ICON} for m in monitors]
+            make_page("monitors", "Layar", "video-display-symbolic", entries)
+
+        stack.connect("notify::visible-child", update_share)
+        header = Adw.HeaderBar(show_end_title_buttons=False, show_start_title_buttons=False)
+        if len(lists) > 1:
+            header.set_title_widget(Adw.ViewSwitcher(stack=stack,
+                                                     policy=Adw.ViewSwitcherPolicy.WIDE))
+        else:
+            header.set_title_widget(Adw.WindowTitle(title="Bagikan layar"))
+
+        buttons = Gtk.Box(spacing=12, halign=Gtk.Align.END,
+                          margin_top=6, margin_bottom=12, margin_start=12, margin_end=12)
+        buttons.append(cancel)
+        buttons.append(share)
+        hint = Gtk.Label(label="Pilih apa yang ingin dibagikan ke aplikasi",
+                         margin_top=6, wrap=True)
+        hint.add_css_class("dim-label")
+
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        body.append(hint)
+        body.append(stack)
+        view = Adw.ToolbarView(content=body)
+        view.add_top_bar(header)
+        view.add_bottom_bar(buttons)
+        win.set_content(view)
+
+        cancel.connect("clicked", lambda *_: finish(None))
+        share.connect("clicked", lambda *_: finish(selected_label()))
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed",
+                     lambda _c, key, *_: (finish(None), True)[1] if key == Gdk.KEY_Escape else False)
+        win.add_controller(keys)
+
+        first = lists[0][1]
+        if first.get_row_at_index(0):
+            first.select_row(first.get_row_at_index(0))
+            first.get_row_at_index(0).grab_focus()
+
+        auto = os.environ.get("XDPW_CHOOSER_AUTOSELECT")
+        if auto is not None:
+            def autoselect():
+                row = first.get_row_at_index(int(auto))
+                finish(row.xdpw_label if row else None)
+                return False
+            GLib.timeout_add(int(os.environ.get("XDPW_CHOOSER_AUTODELAY", "400")), autoselect)
+
+        win.present()
+
+    app.connect("activate", on_activate)
+    app.run([sys.argv[0]])
+    return chosen["label"]
+
+
+# ------------------------------------------------------------- self-test --
+
+def self_test():
+    failures = 0
+
+    def check(name, cond):
+        nonlocal failures
+        print(("PASS " if cond else "FAIL ") + name)
+        failures += 0 if cond else 1
+
+    mon, win = parse_labels([
+        "Monitor: eDP-2 BOE 0x0A9B (eDP-2)\n",
+        "Monitor: HDMI-A-1 Dell U2419H\n",
+        "Window: Zoom Meeting (a1b2c3)\n",
+        "Window: notes (draft) - Obsidian (ffee01)\n",
+        "Window: weird title without id\n",
+    ])
+    check("monitors parsed", [m["name"] for m in mon] == ["eDP-2", "HDMI-A-1"])
+    check("monitor description keeps parens", mon[0]["description"] == "BOE 0x0A9B (eDP-2)")
+    check("window title/identifier", (win[0]["title"], win[0]["identifier"]) == ("Zoom Meeting", "a1b2c3"))
+    check("title with parens", (win[1]["title"], win[1]["identifier"]) == ("notes (draft) - Obsidian", "ffee01"))
+    check("raw label kept", win[1]["label"] == "Window: notes (draft) - Obsidian (ffee01)")
+    check("no identifier tolerated", win[2]["identifier"] == "")
+    check("single monitor answered at once",
+          immediate_choice(*parse_labels(["Monitor: eDP-2 BOE\n"])) == "Monitor: eDP-2 BOE")
+    check("windows force the dialog", immediate_choice(mon[:1], win) is None)
+    check("two monitors force the dialog", immediate_choice(mon, []) is None)
+    check("title -> app-id map",
+          app_ids_by_title([{"title": "Zoom Meeting", "app-id": "zoom", "type": "toplevel"},
+                            {"title": "x", "app-id": "y", "type": "background"}]) == {"Zoom Meeting": "zoom"})
+    saved = {k: os.environ.pop(k, None) for k in ("WAYFIRE_SOCKET", "XDG_RUNTIME_DIR")}
+    os.environ["XDG_RUNTIME_DIR"] = "/nonexistent"
+    check("no ipc -> empty map", lookup_app_ids() == {})
+    for k, v in saved.items():
+        if v is not None:
+            os.environ[k] = v
+    import gi
+    gi.require_version("Gio", "2.0")
+    check("unknown app -> generic icon", icon_and_name("no.such.app.xyz")[0] == GENERIC_ICON)
+    check("no app-id -> generic icon", icon_and_name(None)[0] == GENERIC_ICON)
+    return 1 if failures else 0
+
+
+def main():
+    if "--self-test" in sys.argv:
+        return self_test()
+    monitors, windows = parse_labels(sys.stdin.readlines())
+    if not monitors and not windows:
+        return 0
+    label = immediate_choice(monitors, windows)
+    if label is None:
+        label = run_dialog(monitors, windows)
+    if label:
+        sys.stdout.write(label + "\n")
+        sys.stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

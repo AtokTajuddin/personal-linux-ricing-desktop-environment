@@ -1,0 +1,6 @@
+# Overrides the stray /etc/xdg/xdg-desktop-portal-wlr/wayfire (wf-stream-chooser, not installed).
+# xdpw-chooser is a GNOME-style picker: tabs "Jendela"/"Layar"; a screen-only request with a
+# single monitor is answered without a dialog. Window sources need the window-capture plugin.
+[screencast]
+chooser_type=dmenu
+chooser_cmd=~/.local/bin/xdpw-chooser

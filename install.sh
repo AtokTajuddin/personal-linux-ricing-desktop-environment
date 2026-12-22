@@ -52,14 +52,16 @@ ARCH_PKGS=(
     xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk
     wtype wlr-randr swayidle wl-clipboard cliphist inotify-tools libinput-tools
     grim slurp ghostty fish python libxml2 gnome-keyring polkit meson gcc pkgconf
-    inter-font breeze-cursors mesa libnotify sound-theme-freedesktop
+    inter-font breeze-cursors mesa libnotify sound-theme-freedesktop flameshot zenity
+    gnome-network-displays vulkan-headers
 )
 FEDORA_PKGS=(
     labwc wayfire dms quickshell matugen xorg-x11-server-Xwayland
     xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk
     wtype wlr-randr swayidle wl-clipboard cliphist inotify-tools libinput-utils
     grim slurp ghostty fish python3 libxml2 gnome-keyring polkit git make
-    meson gcc-c++ pkgconf wayfire-devel
+    meson gcc-c++ pkgconf wayfire-devel flameshot zenity gnome-network-displays
+    vulkan-headers cairo-devel pango-devel
     rsms-inter-fonts breeze-cursor-theme mesa-dri-drivers mesa-libEGL mesa-libGL
     libnotify sound-theme-freedesktop
 )
@@ -155,23 +157,47 @@ deploy dms/overrides.json "$HOME/.local/share/desktop-ricing/dms-overrides.json"
 run mkdir -p "$HOME/Pictures/Screenshots"
 ok "user config deployed"
 
-# ---------------------------------------------------------------- wayfire plugin
-# kde-scale: the Plasma-style open/close/minimize animation used by wayfire.ini.
-if command -v meson >/dev/null && pkg-config --exists wayfire 2>/dev/null; then
-    info "Building the kde-scale Wayfire animation plugin"
-    bdir="$(mktemp -d)"
+# ---------------------------------------------------------------- wayfire plugins
+# build_wf_plugin <dir under wayfire-plugins/> <what it is for> <what breaks without it>
+# Builds into ~/.local/lib/wayfire, where wayfire.ini loads it by absolute path.
+build_wf_plugin() {
+    local name="$1" what="$2" without="$3" bdir
+    if ! command -v meson >/dev/null || ! pkg-config --exists wayfire 2>/dev/null; then
+        warn "meson or Wayfire headers missing: skipped $name ($without)"
+        return 1
+    fi
+    info "Building the $name Wayfire plugin ($what)"
     if [ "$DRY" = 1 ]; then
-        echo "   [dry-run] meson setup + ninja install wayfire-plugins/kde-scale -> ~/.local/lib/wayfire"
-    elif meson setup "$bdir" "$REPO/wayfire-plugins/kde-scale" --prefix="$HOME/.local" --libdir=lib >/dev/null \
+        echo "   [dry-run] meson setup + ninja install wayfire-plugins/$name -> ~/.local/lib/wayfire"
+        return 0
+    fi
+    bdir="$(mktemp -d)"
+    if meson setup "$bdir" "$REPO/wayfire-plugins/$name" --prefix="$HOME/.local" --libdir=lib >/dev/null \
         && ninja -C "$bdir" install >/dev/null; then
-        ok "kde-scale installed to ~/.local/lib/wayfire"
-    else
-        warn "kde-scale build failed: Wayfire windows will open without animation (set [animate] to zoom)"
+        ok "$name installed to ~/.local/lib/wayfire"
+        rm -rf "$bdir"
+        return 0
     fi
     rm -rf "$bdir"
-else
-    warn "meson or Wayfire headers missing: skipped kde-scale (set [animate] to zoom in wayfire.ini)"
+    warn "$name build failed: $without"
+    return 1
+}
+
+build_wf_plugin kde-scale "Plasma-style open/close/minimize animation" \
+    "windows open without animation; set [animate] to zoom in wayfire.ini" || true
+# decor-wide: stock Wayfire titlebars with 24px corner resize zones. Needs vulkan-headers.
+if ! build_wf_plugin decor-wide "titlebars with wide resize corners" \
+    "falling back to Wayfire's stock 'decoration' plugin" && [ "$DRY" = 0 ] \
+    && [ ! -f "$HOME/.local/lib/wayfire/libdecorwide.so" ]; then
+    sed -i "s#$HOME/.local/lib/wayfire/libdecorwide.so#decoration#" "$HOME/.config/wayfire/wayfire.ini"
 fi
+# window-capture: lets screen sharing (Zoom, browsers, OBS) offer single windows.
+build_wf_plugin window-capture "per-window screen sharing" \
+    "screen sharing will offer whole screens only" || true
+# xwayland-popup-focus: X11 menus opened from toolbars Wayfire cannot focus
+# (Zoom's screen-share "More" menu) would otherwise close the instant they open.
+build_wf_plugin xwayland-popup-focus "Zoom share-toolbar menus" \
+    "Zoom's share-toolbar menus may close instantly" || true
 
 # ---------------------------------------------------------------- system bits
 if [ "$DO_SYSTEM" = 1 ]; then
@@ -233,7 +259,7 @@ fi
 # ---------------------------------------------------------------- verify
 info "Checking required commands"
 missing=()
-for cmd in labwc wayfire dms quickshell ghostty fish wtype wlr-randr swayidle wl-paste cliphist inotifywait libinput-gestures grim slurp python3; do
+for cmd in labwc wayfire dms quickshell ghostty fish wtype wlr-randr swayidle wl-paste cliphist inotifywait libinput-gestures grim slurp python3 flameshot zenity; do
     command -v "$cmd" >/dev/null || missing+=("$cmd")
 done
 if [ "${#missing[@]}" -eq 0 ]; then
