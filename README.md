@@ -143,19 +143,21 @@ home path into `@HOME@`. Check the result with `git diff` and commit.
 | `Super+Ctrl+Left/Right`, `Ctrl+Alt+Left/Right` | Previous/next workspace |
 | `Super+Ctrl+Shift+Left/Right` | Move window to the previous/next workspace |
 | Three-finger swipe | Previous/next workspace |
-| `Print` / `Super+Shift+S` | Screenshot of a selected region |
+| `Print` / `Super+Shift+S` | Screenshot of a selected region with the flameshot editor (`Ctrl+S` in its toolbox saves to a folder you pick) |
 | `Super+Print` / `Shift+Print` | Screenshot of the whole screen |
+| `Super+Shift+V` | Save the image on the clipboard to a file (dialog) |
 | `Super+V` | Clipboard history |
 | `Super+N` | Notifications |
 | `Super+,` | DMS settings |
 | `Super+L` | Lock |
 | `Super+Escape` | Power menu |
-| `Super+P` | Display mode: extend, mirror (Wayfire), external only, laptop only. A plugged-in monitor gets the last mode automatically (extend by default) |
+| `Super+P` | Display panel like Windows `Win+P`: laptop only, duplicate, extend, second screen only. Press again or use the arrows to move, `Enter` to apply, `Esc` to close. A plugged-in monitor gets the last mode and the panel pops up without taking the keyboard (Wayfire; on labwc `Super+P` cycles modes without a panel) |
+| `Super+K` | Cast to a wireless display, like `Win+K` (Miracast TVs and projectors, Chromecast) |
 | Media keys (headset/keyboard) | Play/pause, next, previous, stop for the player shown in DMS |
 | `Super+Shift+R` | Reload labwc config (Wayfire reloads `wayfire.ini` on save) |
 | `Super` + left/right drag | Move / resize a window |
 
-Screenshots are saved to `~/Pictures/Screenshots` and copied to the clipboard.
+Full-screen screenshots are saved to `~/Pictures/Screenshots` and copied to the clipboard.
 
 The Pomodoro timer can also be driven from a terminal or your own keybinds:
 `dms ipc call pomodoro toggle` (or `start`, `pause`, `reset`, `skip`, `status`).
@@ -166,14 +168,23 @@ The Pomodoro timer can also be driven from a terminal or your own keybinds:
 home/.config/labwc/        rc.xml, menu.xml, environment, autostart, outputs.sh
 home/.config/wayfire/      wayfire.ini (animations, keybinds), environment, autostart
 home/.config/xdg-desktop-portal/  portal backends for both sessions
-home/.config/dms/plugins/  altTab, smartBarHide, dockPinMatch (daemons), pomodoro (bar widget)
+home/.config/dms/plugins/  altTab, displayMode, smartBarHide, dockPinMatch (daemons), pomodoro (bar widget)
+home/.config/xdg-desktop-portal-wlr/  screen-share chooser for Wayfire (xdpw-chooser)
+home/.config/flameshot/    screenshot tool settings
 home/.local/bin/           labwc-session / wayfire-session (GPU-aware launcher),
                            labwc-dms-theme / wayfire-dms-theme (titlebar colors)
 dms/overrides.json         DMS settings applied on top of yours
 scripts/ricing-apply-dms   merges overrides.json into the DMS config
 system/                    login session entry
-wayfire-plugins/kde-scale/ "kscale" animation plugin for Wayfire (built by install.sh)
-home/.local/bin/display-mode  Super+P switcher for an external monitor (HDMI/DP)
+wayfire-plugins/          Wayfire plugins built by install.sh into ~/.local/lib/wayfire:
+  kde-scale/               "kscale" open/close/minimize animation
+  decor-wide/              stock titlebars with 24px resize corners
+  window-capture/          lets screen sharing offer single windows
+  xwayland-popup-focus/    keeps Zoom's share-toolbar menus open
+home/.local/bin/display-mode  Super+P display modes (HDMI/DP, TVs, projectors)
+home/.local/bin/display-cast  Super+K wireless display (gnome-network-displays)
+home/.local/bin/xdpw-chooser  window/screen picker for screen sharing
+home/.local/bin/shot       save the clipboard image to a file
 tests/                     rendering-mode detection and Wayfire config tests (run in CI)
 assets/                    logo
 ```
@@ -211,6 +222,25 @@ applies changes as soon as the file is saved. Useful options:
 builds into `~/.local/lib/wayfire` (it needs `meson` and the Wayfire headers). Rebuild it
 after a Wayfire upgrade by running `./install.sh --no-packages` again. If it is missing,
 windows open without animation; set the three `[animate]` options to `zoom` instead.
+
+### Screen sharing, Zoom and external displays
+
+- **Share a single window**, not just a whole screen, in Zoom, browsers and OBS. The
+  `window-capture` plugin adds the protocol xdg-desktop-portal-wlr needs, and
+  `xdpw-chooser` shows a "Windows / Screens" picker with app icons.
+- **Zoom's share toolbar.** Its "More" menu is an X11 popup that Wayfire never focused,
+  so it closed the instant it opened. `xwayland-popup-focus` fixes that.
+- **Duplicate on TVs and projectors.** Wayfire stretches a mirrored picture to fill the
+  other screen. During Duplicate the laptop panel temporarily switches to a resolution
+  with the same shape as the external one (16:9 TV, 4:3 projector) and goes back to native
+  when you switch mode or unplug. Unplugging while "second screen only" turns the laptop
+  panel back on.
+- **Wireless displays.** `Super+K` opens GNOME Network Displays: Miracast needs a Wi-Fi
+  card with P2P support, Chromecast needs avahi.
+- **Window borders** are 6 px wide and the corners grab a resize from 24 px away
+  (`decor-wide`, a patched copy of Wayfire 0.11's `decoration`). It needs
+  `vulkan-headers` to build. If it does not build, `install.sh` switches `wayfire.ini`
+  back to the stock `decoration` plugin.
 
 Wayfire is not heavier than labwc. In a headless test with DMS running and this config,
 Wayfire used 140 to 165 MB RSS. labwc in daily use on two monitors uses about 205 MB.

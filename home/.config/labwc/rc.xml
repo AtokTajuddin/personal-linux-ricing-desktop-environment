@@ -73,13 +73,12 @@
     <keybind key="C-A-k"><action name="Execute" command="konsole" /></keybind>
     <keybind key="W-e"><action name="Execute" command="dolphin" /></keybind>
 
-    <!-- Screenshots, Plasma-style (Print = region select, like flameshot gui).
-         dms screenshot saves a file + copies to clipboard. -->
-    <keybind key="Print"><action name="Execute" command="dms screenshot -d @HOME@/Pictures/Screenshots" /></keybind>
-    <keybind key="W-S-s"><action name="Execute" command="dms screenshot -d @HOME@/Pictures/Screenshots" /></keybind>
-    <keybind key="W-S-Print"><action name="Execute" command="dms screenshot -d @HOME@/Pictures/Screenshots" /></keybind>
-    <keybind key="S-Print"><action name="Execute" command="dms screenshot full -d @HOME@/Pictures/Screenshots" /></keybind>
-    <keybind key="W-Print"><action name="Execute" command="dms screenshot full -d @HOME@/Pictures/Screenshots" /></keybind>
+    <!-- Screenshots: flameshot (Print = pilih area + toolbox; Ctrl+S di toolbox = simpan ke lokasi pilihan). -->
+    <keybind key="Print"><action name="Execute" command="sh -c 'exec flameshot gui &gt;/dev/null 2&gt;&amp;1'" /></keybind>
+    <keybind key="W-S-s"><action name="Execute" command="sh -c 'exec flameshot gui &gt;/dev/null 2&gt;&amp;1'" /></keybind>
+    <keybind key="S-Print"><action name="Execute" command="sh -c 'exec flameshot screen -c -p @HOME@/Pictures/Screenshots &gt;/dev/null 2&gt;&amp;1'" /></keybind>
+    <keybind key="W-Print"><action name="Execute" command="sh -c 'exec flameshot screen -c -p @HOME@/Pictures/Screenshots &gt;/dev/null 2&gt;&amp;1'" /></keybind>
+    <keybind key="W-S-v"><action name="Execute" command="@HOME@/.local/bin/shot clip-save" /></keybind>
 
     <!-- Media keys -->
     <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="dms ipc call audio increment 3" /></keybind>

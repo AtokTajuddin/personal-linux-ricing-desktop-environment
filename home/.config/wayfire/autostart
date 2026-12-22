@@ -13,9 +13,11 @@ dms run >/tmp/dms-wayfire.log 2>&1 &
 
 wl-paste --watch cliphist store &
 gnome-keyring-daemon --start --components=secrets >/dev/null &
+# Screen off (DPMS) is done by Wayfire's own [idle] plugin (dpms_timeout = 900): the
+# compositor wakes the panel on any input. 'dms dpms off/on' from swayidle could leave the
+# panel dark, so typing went into the lock screen blind and a power-key press shut down.
 swayidle -w \
   timeout 600 'dms ipc call lock lock' \
-  timeout 900 'dms dpms off' resume 'dms dpms on' \
   before-sleep 'dms ipc call lock lock' &
 
 # External monitor, fully automatic: a plugged-in monitor gets the last Super+P mode

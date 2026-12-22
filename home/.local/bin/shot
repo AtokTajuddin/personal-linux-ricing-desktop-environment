@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# shot: pelengkap flameshot untuk gambar di clipboard.
+#
+#   shot clip-save   simpan gambar di clipboard ke lokasi pilihan (dialog)
+#   shot open        buka folder screenshot
+#
+# Screenshot sendiri lewat flameshot (Print = flameshot gui).
+set -u
+
+DIR="${SHOT_DIR:-$(xdg-user-dir PICTURES 2>/dev/null || echo "$HOME/Pictures")/Screenshots}"
+mkdir -p "$DIR"
+TMP="${XDG_RUNTIME_DIR:-/tmp}/shot"
+mkdir -p "$TMP"
+
+stamp() { date +screenshot_%Y-%m-%d_%H-%M-%S.png; }
+
+msg() { notify-send -a Screenshot -i camera-photo "$@" 2>/dev/null || true; }
+
+open_folder() {
+    if command -v dolphin >/dev/null; then
+        dolphin "$DIR" >/dev/null 2>&1 &
+    else
+        xdg-open "$DIR" >/dev/null 2>&1 &
+    fi
+}
+
+clip_image() {  # simpan gambar clipboard ke file sementara
+    local type out uri
+    out="$TMP/$(stamp)"
+    if type=$(wl-paste --list-types 2>/dev/null | grep -m1 '^image/'); then
+        wl-paste --type "$type" >"$out" && printf '%s\n' "$out"
+        return
+    fi
+    # File gambar yang di-copy dari file manager (text/uri-list)
+    uri=$(wl-paste --type text/uri-list 2>/dev/null | tr -d '\r' |
+        grep -m1 -iE '^file://.*\.(png|jpe?g|webp|bmp|gif)$') && {
+        uri=$(python3 -c 'import sys,urllib.parse as u;print(u.unquote(u.urlparse(sys.argv[1]).path))' "$uri")
+        cp -- "$uri" "$out" && printf '%s\n' "$out"
+        return
+    }
+    msg "Clipboard bukan gambar" "Salin gambar dulu, lalu ulangi."
+    return 1
+}
+
+save_as() {  # save_as <file-sumber>
+    local src=$1 dest
+    dest=$(zenity --file-selection --save --title="Simpan gambar dari clipboard" \
+        --filename="$DIR/$(stamp)" --file-filter='Gambar | *.png *.jpg *.jpeg' 2>/dev/null) || return 1
+    case $dest in *.png|*.jpg|*.jpeg|*.PNG|*.JPG|*.JPEG) ;; *) dest="$dest.png" ;; esac
+    if [[ $dest == *.[jJ][pP]*[gG] ]] && command -v magick >/dev/null; then
+        magick "$src" "$dest"
+    else
+        cp -- "$src" "$dest"
+    fi
+}
+
+case ${1:-} in
+    clip-save)
+        f=$(clip_image) || exit 1
+        save_as "$f"; rm -f "$f" ;;
+    open) open_folder ;;
+    *) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; [ -z "${1:-}" ] || exit 2 ;;
+esac

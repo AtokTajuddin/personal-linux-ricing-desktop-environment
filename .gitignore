@@ -3,3 +3,24 @@
 *.tmp
 screenshots/raw/
 __pycache__/
+
+# Never commit personal or secret data
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+*.log
+secrets/
+# live DMS state holds location, recent files and similar personal data;
+# only the curated dms/overrides.json belongs here
+home/.config/dms/settings.json
+home/.config/dms/plugin_settings.json
+home/.config/dms/clsettings.json
+home/.local/state/
+session.json
+# debug captures and local agent workspaces
+wf-debug/
+.superpowers/
+.claude/
