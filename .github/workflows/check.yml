@@ -20,7 +20,8 @@ jobs:
         run: |
           shellcheck -s sh home/.local/bin/labwc-session home/.local/bin/wayfire-session \
             home/.config/labwc/autostart home/.config/wayfire/autostart \
-            home/.config/labwc/outputs.sh tests/render-mode.sh tests/wayfire-config.sh tests/display-mode.sh
+            home/.config/labwc/outputs.sh tests/render-mode.sh tests/wayfire-config.sh tests/display-mode.sh \
+            home/.local/bin/display-cast
           shellcheck install.sh sync.sh
       - name: Python scripts compile
         run: python3 -m py_compile scripts/ricing-apply-dms home/.local/bin/labwc-dms-theme home/.local/bin/wayfire-dms-theme home/.local/bin/display-mode home/.config/dms/plugins/altTab/helper.py

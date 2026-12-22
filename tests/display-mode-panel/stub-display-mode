@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stand-in for display-mode: "current" prints the fixture, a mode is logged after 1 s
+# (slow on purpose, so a double Enter overlaps a running apply).
+case "$1" in
+    current) cat "$STUB_STATE/current" ;;
+    internal|mirror|extend|external) sleep 1; echo "$1" >> "$STUB_STATE/applied" ;;
+    *) echo "stub: $*" >> "$STUB_STATE/other" ;;
+esac

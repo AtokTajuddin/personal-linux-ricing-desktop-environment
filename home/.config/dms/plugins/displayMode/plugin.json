@@ -1,0 +1,9 @@
+{
+  "id": "displayMode",
+  "name": "Display Mode (Super+P)",
+  "description": "Windows-style Project panel: laptop only, duplicate, extend or second screen only, plus a button to cast to a wireless display. Driven by 'dms ipc call displayMode next|open|close|cast'; the work is done by ~/.local/bin/display-mode.",
+  "version": "1.0.0",
+  "author": "AtokTajuddin",
+  "type": "daemon",
+  "component": "./DisplayMode.qml"
+}

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Super+K: cast the screen to a smart TV / wireless projector (Miracast over Wi-Fi Direct)
+# or a Chromecast / Google TV, like Win+K. gnome-network-displays is a single-instance GTK
+# app, so running it again just raises the open window. Returns at once (keybinding).
+setsid -f gnome-network-displays >/dev/null 2>&1 </dev/null

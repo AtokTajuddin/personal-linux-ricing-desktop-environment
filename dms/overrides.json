@@ -54,6 +54,9 @@
     },
     "altTab": {
       "enabled": true
+    },
+    "displayMode": {
+      "enabled": true
     }
   },
   "dockPins": [
